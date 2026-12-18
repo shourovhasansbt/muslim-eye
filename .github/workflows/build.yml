@@ -1,0 +1,37 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve source
+        run: |
+          mkdir -p /tmp/keep/lib /tmp/keep/android/app/src/main
+          cp -r lib/* /tmp/keep/lib/
+          cp pubspec.yaml /tmp/keep/
+          cp android/app/src/main/AndroidManifest.xml /tmp/keep/android/app/src/main/
+          cp -r android/app/src/main/kotlin /tmp/keep/android/app/src/main/ || true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Flutter create scaffolding
+        run: |
+          flutter create --org com.shourov --project-name muslim_eye --platforms=android .
+          cp -r /tmp/keep/lib/* lib/
+          cp /tmp/keep/pubspec.yaml .
+          cp /tmp/keep/android/app/src/main/AndroidManifest.xml android/app/src/main/
+          sed -i 's/applicationId = "com.shourov.muslim_eye"/applicationId = "com.shourov.muslimeye"/; s/applicationId "com.shourov.muslim_eye"/applicationId "com.shourov.muslimeye"/' android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuslimEye-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

@@ -1,43 +1,47 @@
-name: Build APK
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+name: Build RankUp MCQ
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
-      - name: Preserve source
-        run: |
-          mkdir -p /tmp/keep/lib /tmp/keep/android/app/src/main
-          cp -r lib/* /tmp/keep/lib/
-          cp pubspec.yaml /tmp/keep/
-          cp android/app/src/main/AndroidManifest.xml /tmp/keep/android/app/src/main/
-          cp -r android/app/src/main/kotlin /tmp/keep/android/app/src/main/ || true
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: Flutter create scaffolding
+        with: {channel: stable, flutter-version: '3.24.5'}
+      - name: Decode real logo to app icon and asset
         run: |
-          flutter create --org com.shourov --project-name muslim_eye --platforms=android .
-          cp -r /tmp/keep/lib/* lib/
-          cp /tmp/keep/pubspec.yaml .
-          cp /tmp/keep/android/app/src/main/AndroidManifest.xml android/app/src/main/
-          sed -i 's/applicationId = "com.shourov.muslim_eye"/applicationId = "com.shourov.muslimeye"/; s/applicationId "com.shourov.muslim_eye"/applicationId "com.shourov.muslimeye"/' android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
+          python3 - <<'PYEOF'
+          import base64, os, shutil
+          data = base64.b64decode(open('assets/logo.png.b64').read())
+          os.makedirs('assets', exist_ok=True)
+          open('assets/logo.png','wb').write(data)
+          for d in ['mdpi','hdpi','xhdpi','xxhdpi','xxxhdpi']:
+              pp=f'android/app/src/main/res/mipmap-{d}/ic_launcher.png'
+              os.makedirs(os.path.dirname(pp), exist_ok=True)
+              open(pp,'wb').write(data)
+          print('logo bytes', len(data))
+          PYEOF
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with: {gradle-version: '8.10.2'}
       - run: flutter pub get
+      - name: Create local.properties and Gradle wrapper
+        run: |
+          echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+          echo "sdk.dir=$ANDROID_SDK_ROOT" >> android/local.properties
+          cd android && gradle wrapper --gradle-version 8.10.2
       - run: flutter build apk --release
       - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
         with:
-          name: MuslimEye-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MuslimEye-aab
-          path: build/app/outputs/bundle/release/app-release.aab
-
+          name: rankup-mcq-release
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+      - name: Publish APK and AAB to GitHub Release
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk RankUpMCQ-final.apk
+          gh release create v1.0.2 RankUpMCQ-final.apk --title 'RankUp MCQ Final v1.0.2' --notes 'Final APK and AAB' || gh release upload v1.0.2 RankUpMCQ-final.apk --clobber
